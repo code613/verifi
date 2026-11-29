@@ -83,7 +83,8 @@ public class ScreeningService {
         var existing = consents.findByOrganizationIdAndRequestId(actor.organizationId(), requestId);
         if (existing.isPresent()) {
             var consent = existing.get();
-            if (!consent.applicantId.equals(applicantId) || consent.purpose != request.purpose()
+            if (!consent.recordedBy.equals(actor.id()) || !consent.applicantId.equals(applicantId)
+                    || consent.purpose != request.purpose()
                     || !consent.authorizationReference.equals(reference)
                     || !attestationVersion(consent.attestationText).equals(request.attestationVersion())) throw ScreeningException.conflict();
             return new WriteResult<>(consentView(consent), true);
@@ -114,7 +115,7 @@ public class ScreeningService {
         var existing = orders.findByOrganizationIdAndRequestId(actor.organizationId(), request.requestId());
         if (existing.isPresent()) {
             var order = existing.get();
-            if (!order.applicantId.equals(request.applicantId())
+            if (!order.createdBy.equals(actor.id()) || !order.applicantId.equals(request.applicantId())
                     || !order.packageAssignmentId.equals(request.packageAssignmentId())
                     || !order.consentId.equals(request.consentId())) throw ScreeningException.conflict();
             return new WriteResult<>(orderView(order), true);
@@ -131,6 +132,11 @@ public class ScreeningService {
         if (!consent.applicantId.equals(applicant.id) || consent.purpose != screeningPackage.purpose
                 || !"REFERENCE_ONLY".equals(consent.evidenceType) || !"OPERATOR_ATTESTATION".equals(consent.source)) {
             throw new ScreeningException(422, "CONSENT_MISMATCH", "Record authorization for this applicant and the selected screening purpose.");
+        }
+        if (!consent.recordedBy.equals(actor.id()) || !CONSENT_POLICY.attestationText().equals(consent.attestationText)
+                || consents.claimUnusedConsent(actor.organizationId(), consent.id) != 1) {
+            throw new ScreeningException(422, "FRESH_ATTESTATION_REQUIRED",
+                    "Record your own current authorization attestation for this request.");
         }
         var order = new ScreeningOrder(actor.organizationId(), actor.id(), request.requestId(),
                 applicant, assignment, screeningPackage, consent);

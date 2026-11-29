@@ -16,7 +16,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -179,6 +181,45 @@ class ScreeningIntegrationTest {
     }
 
     @Test
+    void distinctConcurrentOrdersCanUseOneAttestationOnlyOnce() throws Exception {
+        var consent = consent(actor, applicant.id(), ScreeningPurpose.EMPLOYMENT);
+        var start = new CountDownLatch(1);
+        Callable<String> attempt = () -> {
+            start.await();
+            try {
+                return service.createOrder(actor, request(applicant.id(), employment.id, consent.id())).value().status();
+            } catch (ScreeningException rejected) {
+                return rejected.code;
+            }
+        };
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var one = executor.submit(attempt);
+            var two = executor.submit(attempt);
+            start.countDown();
+            assertThat(List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder("QUEUED", "FRESH_ATTESTATION_REQUIRED");
+        }
+        assertThat(service.orders(actor)).hasSize(1);
+    }
+
+    @Test
+    void eachOperatorMustRecordTheirOwnCurrentAttestation() {
+        var member = user(actor.organizationId(), PortalRole.MEMBER);
+        var record = new CreateConsent(UUID.randomUUID(), ScreeningPurpose.EMPLOYMENT, "fictional-reference",
+                true, service.consentPolicy().version());
+        var consent = service.recordConsent(actor, applicant.id(), record).value();
+        var order = request(applicant.id(), employment.id, consent.id());
+        expectFailure(409, "REQUEST_CONFLICT", () -> service.recordConsent(member, applicant.id(), record));
+        expectFailure(422, "FRESH_ATTESTATION_REQUIRED", () -> service.createOrder(member, order));
+        service.createOrder(actor, order);
+        expectFailure(409, "REQUEST_CONFLICT", () -> service.createOrder(member, order));
+        var memberConsent = consent(member, applicant.id(), ScreeningPurpose.EMPLOYMENT);
+        assertThat(service.createOrder(member, request(applicant.id(), employment.id, memberConsent.id()))
+                .value().createdBy()).isEqualTo(member.id());
+        assertThat(service.orders(member)).hasSize(2);
+    }
+
+    @Test
     void requestIdsAreScopedToCompany() {
         var sharedRequestId = UUID.randomUUID();
         var ownConsent = consent(actor, applicant.id(), ScreeningPurpose.EMPLOYMENT);
@@ -268,6 +309,8 @@ class ScreeningIntegrationTest {
         jdbc.update("update screening_consents set attestation_text = ? where id = ?",
                 "Synthetic earlier authorization statement.", first.id());
         var historical = service.consents(actor, applicant.id()).getFirst();
+        expectFailure(422, "FRESH_ATTESTATION_REQUIRED", () -> service.createOrder(actor,
+                request(applicant.id(), employment.id, historical.id())));
         assertThat(historical.attestationVersion()).isNotEqualTo(currentPolicy.version());
         var retry = service.recordConsent(actor, applicant.id(), new CreateConsent(requestId,
                 ScreeningPurpose.EMPLOYMENT, "reference", true, historical.attestationVersion()));
@@ -282,14 +325,17 @@ class ScreeningIntegrationTest {
     }
     private CurrentActor identity(String name) {
         UUID organizationId = UUID.randomUUID();
+        jdbc.update("insert into organizations(id,name) values (?,?)", organizationId, name);
+        return user(organizationId, PortalRole.CLIENT_ADMIN);
+    }
+    private CurrentActor user(UUID organizationId, PortalRole role) {
         UUID userId = UUID.randomUUID();
         String email = userId + "@example.invalid";
-        jdbc.update("insert into organizations(id,name) values (?,?)", organizationId, name);
         jdbc.update("""
                 insert into portal_users(id,organization_id,email,display_name,role,password_hash)
-                values (?,?,?,?,'CLIENT_ADMIN','unused-test-hash')
-                """, userId, organizationId, email, "Synthetic Operator");
-        return new CurrentActor(userId, email, "Synthetic Operator", organizationId, PortalRole.CLIENT_ADMIN);
+                values (?,?,?,?,?,'unused-test-hash')
+                """, userId, organizationId, email, "Synthetic Operator", role.name());
+        return new CurrentActor(userId, email, "Synthetic Operator", organizationId, role);
     }
 
     private ConsentView consent(CurrentActor operator, UUID applicantId, ScreeningPurpose purpose) {

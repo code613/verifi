@@ -60,8 +60,9 @@ public class IdentitySecurityConfiguration {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts,
-                                            CsrfTokenRepository csrf) throws Exception {
+                                            CsrfTokenRepository csrf, SandboxMemberAccess sandboxMembers) throws Exception {
         http
+            .addFilterBefore(sandboxMembers.sessionFilter(), org.springframework.security.web.csrf.CsrfFilter.class)
             .securityContext(context -> context.securityContextRepository(contexts).requireExplicitSave(true))
             .csrf(config -> config.csrfTokenRepository(csrf))
             .formLogin(AbstractHttpConfigurer::disable)
@@ -70,7 +71,7 @@ public class IdentitySecurityConfiguration {
             .authorizeHttpRequests(auth -> auth
                     .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/session", "/actuator/health").permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/session/login").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/session/login", "/api/intake/public/complete").permitAll()
                     .requestMatchers("/api/**").authenticated()
                     .anyRequest().denyAll())
             .exceptionHandling(errors -> errors

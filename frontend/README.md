@@ -1,6 +1,6 @@
 # Verifi frontend
 
-React/TypeScript portal for the local Java API. No Supabase client, seeded records, provider requests, or credentials are included.
+React/TypeScript portal for the local Java API. The frontend uses the same-origin API and sends no requests to a screening provider.
 
 ## Run
 
@@ -18,7 +18,7 @@ The session endpoint provides the CSRF token. Every write sends X-CSRF-TOKEN, an
 
 ## Behavior and limits
 
-The interface displays actual API records. Requests can be queued locally; provider transmission and results are unavailable. Authorization records contain an operator-attested reference, not an uploaded or signature-verified document.
+Both staff roles can queue local requests and review their company's orders. The session advertises whether the local sandbox is enabled. In that mode, client administrators also manage fictional applicant invitations, sample PDFs, demo members, package assignments, simulated provider processing, sample reports and a no-charge billing preview. An applicant can complete a local invitation link. Authorization for each order still requires a fresh operator attestation.
 
 Order submission keeps the same request ID and exact inputs on retries. A pending envelope containing only IDs is saved in sessionStorage, scoped to the signed-in user and organization. Refreshing the page can resume that request. Authorization creation also uses its own stable request ID for retries. Applicant creation is not automatically retried after an uncertain response: refresh the list and choose the saved record instead.
 

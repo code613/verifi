@@ -40,13 +40,23 @@ test('a local staff request survives a reload and stays queued', async ({ page }
 
   await page.reload();
   const applicantButton = page.getByRole('button', { name: 'Morgan ' + surname, exact: true });
+  const search = page.getByRole('searchbox');
+  await search.fill('missing-' + randomUUID());
+  await expect(page.getByText('No matching requests')).toBeVisible();
+  await search.fill(surname.slice(-8));
   await expect(applicantButton).toHaveCount(1);
+  const savedDetails = page.waitForResponse(response =>
+    response.request().method() === 'GET' && /\/api\/orders\/[\w-]+$/.test(new URL(response.url()).pathname));
   await applicantButton.click();
+  expect((await savedDetails).status()).toBe(200);
   await expect(page.getByRole('dialog')).toContainText(surname);
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Back to orders' }).click();
+  await page.getByRole('button', { name: 'New screening request' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   expect((await page.request.get('/api/orders')).status()).toBe(401);
+  await expect(page.getByText('You have signed out.')).toBeVisible();
+  await expect(page).toHaveURL(/#orders$/);
 });
 
 test('changing applicants clears the previous consent on a narrow screen', async ({ page }) => {

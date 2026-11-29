@@ -24,6 +24,32 @@ Both published ports bind to the loopback interface. Use `VERIFI_WEB_PORT` and `
 
 Business behavior lives in Java services. PostgreSQL enforces relationships, tenant consistency, and uniqueness. React sends same-origin requests to `/api`; Spring validates the session and CSRF token. Each user belongs to one organization in this version. The local client administrator and member may prepare orders for their own company.
 
+## Try the six pending workflows in a local sandbox
+
+The [screen reference](docs/verifi-portal-screens.pdf) shows 12 states of the original staff workflow. Screens 01–04 cover sign-in, Orders and selecting or adding an applicant. Screens 05–08 cover package selection, authorization, review and queue confirmation. Screens 09–12 show order details, search, earlier references and sign-out. Page 3 of the [guide](docs/verifi-portal-guide.pdf) separately lists six workflows that the first release deferred. At that point navigation exposed Orders and New request, the database accepted only the queued status, and packages and credentials came from startup provisioning.
+
+From a fresh worktree, initialize the sandbox with the following PowerShell commands. For a new `.env`, the switch generates credentials and a unique Compose project name, creates settings for separate loopback ports, and enables the sandbox. Compose gives the project its own PostgreSQL volume. Subsequent runs reuse that worktree's settings.
+
+```powershell
+.\scripts\Initialize-Local.ps1 -Sandbox
+docker compose up --build -d --wait
+```
+
+Open **http://127.0.0.1:55180** and sign in with this copy's demo credentials. A client administrator sees these pages alongside Orders and New request.
+
+| Workflow | Try it in the portal |
+| --- | --- |
+| Applicant invitations | In **Applicant intake**, issue a link for an `@example.invalid` address. Open it in another browser session and enter a fictional name. Refresh intake or start a request to select that applicant. Links expire after 24 hours and can be revoked. |
+| Signed-file upload | In **Applicant intake**, download the supplied fictional signed PDF and upload it for an applicant and purpose. Download the saved file or choose **Use sample file reference** in the authorization step. The operator must still attest for each new order. |
+| Provider submission | Queue an order, open **Provider simulation**, select **Simulate submission**, then **Complete simulation**. The persisted simulation is independent of the actual order, which stays queued locally. |
+| Completed reports | In **Sample reports**, open a completed simulation to see its fixed fictional result and order reference. |
+| Billing | **Billing preview** shows one no-charge entry per simulated submission, including its order reference and time. |
+| User management | In **Company users**, create, disable or re-enable a demo member of your company. Sign in as that member to prepare requests. Disabling the member revokes their existing sessions. |
+
+**Package assignments** controls the two local demo packages available to the requesting company. Unassigning a package removes it from new requests and preserves existing orders. New orders require current attestation by the requesting operator. Repeat submissions with the same request ID recover the saved order after a lost response.
+
+The local Spring profile and the sandbox switch are both required. Sandbox administrative actions are restricted to the signed-in client administrator's company. Applicant links can only submit their own intake form. The local adapter performs no external searches, sends no mail, and creates no payment or production report.
+
 ## Develop and test
 
 The backend requires JDK 21 or later and Docker for the PostgreSQL integration tests. The frontend uses Node 22.12+ or a compatible newer release. Use the Maven wrapper so a separate Maven install is unnecessary.
@@ -51,4 +77,4 @@ The browser test defaults to port 5180. Set `VERIFI_TEST_BASE_URL` if your local
 
 ## Product decisions
 
-The [owner's decision log](docs/owner-questions.md) tracks scope, ordering authority, consent evidence, data carryover, pricing, report access, and account lifecycle. The first implementation covers local staff-entered requests. Applicant invitations, private document upload, provider dispatch and callbacks, report delivery, billing, MFA, password recovery, and production provisioning are pending.
+The [owner's decision log](docs/owner-questions.md) tracks launch purposes, company packages and prices, staff versus applicant entry, paid-order authority, platform and company roles, MFA and recovery, consent custody and retention, report access and release, customer-facing statuses, billing and credits, and migration. The sandbox uses fictional fixtures and local role restrictions. Production provider dispatch and callbacks, signed-document custody, report release, invoicing, account provisioning, MFA, recovery and data migration need their corresponding owner decisions or integration details.

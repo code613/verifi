@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"VERIFI_DEMO_ENABLED=false", "server.servlet.session.cookie.secure=false"})
+        properties = {"VERIFI_DEMO_ENABLED=false", "verifi.sandbox.enabled=true", "server.servlet.session.cookie.secure=false"})
 @Testcontainers
 @Import(SessionIntegrationTest.ProbeController.class)
 class SessionIntegrationTest {
@@ -84,6 +84,20 @@ class SessionIntegrationTest {
         assertThat(response.headers().firstValue("cache-control").orElse("")).contains("no-store");
         assertThat(response.headers().allValues("set-cookie").toString()).contains("HttpOnly");
         assertThat(response.body()).doesNotContain("password", "passwordHash");
+    }
+
+    @Test
+    void sandboxNeedsTheLocalProfileEvenWhenEnabled() throws Exception {
+        assertThat(json.readTree(get("/api/session").body()).get("sandboxEnabled").asBoolean()).isFalse();
+        assertThat(post("/api/session/login", csrf(), credentials(email, password)).statusCode()).isEqualTo(204);
+        for (String path : java.util.List.of("/api/company-admin/users", "/api/intake/invitations",
+                "/api/sandbox/provider/orders")) {
+            assertThat(get(path).statusCode()).as(path).isEqualTo(404);
+        }
+        assertThat(post("/api/intake/public/complete", csrf(), "{}").statusCode()).isEqualTo(404);
+        assertThat(post("/api/session/logout", csrf(), "{}").statusCode()).isEqualTo(204);
+        jdbc.update("update portal_users set role = 'MEMBER', sandbox_generation = 1 where id = ?", userId);
+        assertThat(post("/api/session/login", csrf(), credentials(email, password)).statusCode()).isEqualTo(401);
     }
 
     @Test

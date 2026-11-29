@@ -18,10 +18,13 @@ public class PortalAuthenticationProvider implements AuthenticationProvider {
     private final PortalUserRepository users;
     private final PasswordEncoder passwords;
     private final String dummyHash;
+    private final SandboxMemberAccess sandboxMembers;
 
-    public PortalAuthenticationProvider(PortalUserRepository users, PasswordEncoder passwords) {
+    public PortalAuthenticationProvider(PortalUserRepository users, PasswordEncoder passwords,
+                                        SandboxMemberAccess sandboxMembers) {
         this.users = users;
         this.passwords = passwords;
+        this.sandboxMembers = sandboxMembers;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
     }
 
@@ -37,7 +40,7 @@ public class PortalAuthenticationProvider implements AuthenticationProvider {
         PortalUser user = users.findByEmail(email).orElse(null);
         // Perform an expensive password comparison for unknown accounts too.
         boolean matched = passwords.matches(password, user == null ? dummyHash : user.passwordHash());
-        if (!matched || user == null || !user.enabled()) {
+        if (!matched || user == null || !user.enabled() || !sandboxMembers.permitsLogin(user)) {
             throw invalidCredentials();
         }
         CurrentActor actor = user.actor();

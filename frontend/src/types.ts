@@ -11,6 +11,7 @@ export interface User {
 export interface Session {
   user: User | null;
   csrfToken: string;
+  sandboxEnabled: boolean;
 }
 
 export interface Applicant {

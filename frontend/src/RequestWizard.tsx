@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, errorMessage } from "./api.ts";
 import { Icon, Loading, Notice } from "./App.tsx";
+import { EvidencePicker } from "./Intake.tsx";
 import {
   createConsentIntent,
   createPendingOrder,
@@ -18,8 +19,20 @@ import type {
   User,
 } from "./types.ts";
 
+// Structured API rejections identify the first step the operator can correct.
+const orderCorrectionSteps = new Map<string, number>([
+  ["RESOURCE_NOT_FOUND", 1],
+  ["INVALID_REQUEST", 1],
+  ["REQUEST_CONFLICT", 1],
+  ["PACKAGE_UNAVAILABLE", 2],
+  ["FRESH_ATTESTATION_REQUIRED", 3],
+  ["CONSENT_MISMATCH", 3],
+  ["ATTESTATION_CHANGED", 3],
+]);
+
 type Props = {
   user: User;
+  sandboxAdmin: boolean;
   request: Request;
   pending: PendingOrder | null;
   setPending: (pending: PendingOrder | null) => void;
@@ -29,6 +42,7 @@ type Props = {
 
 export function RequestWizard({
   user,
+  sandboxAdmin,
   request,
   pending,
   setPending,
@@ -65,13 +79,14 @@ export function RequestWizard({
   );
   const [previousConsents, setPreviousConsents] = useState<Consent[]>([]);
   const [consentHistoryError, setConsentHistoryError] = useState("");
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [existingConsentLoading, setExistingConsentLoading] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const selectedApplicant = applicants.find((item) => item.id === applicantId);
   const selectedPackage = packages.find((item) => item.id === packageId);
   const steps = ["Applicant", "Package", "Authorization", "Review"];
 
-  async function loadOptions() {
+  async function loadOptions(refreshPolicy = false) {
     setLoading(true);
     setError("");
     try {
@@ -82,12 +97,14 @@ export function RequestWizard({
       ]);
       setApplicants(people);
       setPackages(assignments);
-      if (!consentIntent) {
+      if (!consentIntent || refreshPolicy) {
         setConsentPolicy(policy);
         setAttested(false);
       }
+      return true;
     } catch (failure) {
       setError(errorMessage(failure));
+      return false;
     } finally {
       setLoading(false);
     }
@@ -123,7 +140,7 @@ export function RequestWizard({
         if (!controller.signal.aborted) setExistingConsentLoading(false);
       });
     return () => controller.abort();
-  }, [applicantId, request]);
+  }, [applicantId, request, historyRevision]);
 
   function resetAuthorization() {
     setReference("");
@@ -241,6 +258,7 @@ export function RequestWizard({
         },
       );
       setConsent(record);
+      setHistoryRevision((revision) => revision + 1);
       setStep(4);
     } catch (failure) {
       if (
@@ -265,12 +283,16 @@ export function RequestWizard({
       }
       if (
         failure instanceof ApiError &&
-        failure.status >= 400 &&
-        failure.status < 500 &&
-        failure.status !== 409 &&
-        failure.code !== "CSRF_INVALID"
+        [
+          "INVALID_REQUEST",
+          "ATTESTATION_REQUIRED",
+          "INVALID_CONSENT",
+          "RESOURCE_NOT_FOUND",
+          "REQUEST_CONFLICT",
+        ].includes(failure.code)
       ) {
-        setConsentIntent(null); // A rejected validation can be corrected before a new intent.
+        setConsentIntent(null);
+        setAttested(false);
       }
       setError(errorMessage(failure));
     } finally {
@@ -297,6 +319,18 @@ export function RequestWizard({
       });
       onComplete(order);
     } catch (failure) {
+      const correctionStep = failure instanceof ApiError
+        ? orderCorrectionSteps.get(failure.code)
+        : undefined;
+      if (correctionStep !== undefined) {
+        // The server has definitively rejected these inputs. A lost response or
+        // expired CSRF token must keep the exact persisted order for replay.
+        setPending(null);
+        resetAuthorization();
+        if (correctionStep === 2) setPackageId("");
+        setStep(correctionStep);
+        if (!(await loadOptions(true))) return;
+      }
       setError(errorMessage(failure));
     } finally {
       setBusy(false);
@@ -576,7 +610,8 @@ export function RequestWizard({
                   {packages.length === 0 && (
                     <Notice kind="info">
                       No packages are assigned yet. Ask your administrator to
-                      assign a package before creating a screening request.
+                      assign a package before creating a screening request.{" "}
+                      {sandboxAdmin && <a href="#packages">Manage demo packages</a>}
                     </Notice>
                   )}
                   <div className="wizard-actions">
@@ -620,6 +655,17 @@ export function RequestWizard({
                       upload a document or verify a signature.
                     </p>
                   </div>
+                  {sandboxAdmin && selectedApplicant && selectedPackage && !busy && !consentIntent && (
+                    <EvidencePicker
+                      applicantId={selectedApplicant.id}
+                      purpose={selectedPackage.purpose}
+                      request={request}
+                      onSelect={(value) => {
+                        setReference(value);
+                        setAttested(false);
+                      }}
+                    />
+                  )}
                   <label htmlFor="authorization-reference">
                     Authorization reference
                     <input
@@ -705,7 +751,15 @@ export function RequestWizard({
                   {consentHistoryError && (
                     <p className="field-hint">
                       Prior references could not be loaded.{" "}
-                      {consentHistoryError}
+                      {consentHistoryError}{" "}
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={existingConsentLoading}
+                        onClick={() => setHistoryRevision((revision) => revision + 1)}
+                      >
+                        Reload prior references
+                      </button>
                     </p>
                   )}
                   {consentIntent && (

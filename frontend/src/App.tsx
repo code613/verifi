@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { apiRequest, ApiError, errorMessage } from "./api.ts";
 import type {
@@ -11,6 +11,39 @@ import type {
 import { PENDING_ORDER_KEY, readPendingOrder } from "./submission.ts";
 import type { PendingOrder } from "./submission.ts";
 import { RequestWizard } from "./RequestWizard.tsx";
+import { Intake, PublicIntake } from "./Intake.tsx";
+import { CompanyAdmin } from "./CompanyAdmin.tsx";
+import { Simulation } from "./Simulation.tsx";
+
+const sections = {
+  orders: "Orders",
+  "new-request": "New request",
+  intake: "Applicant intake",
+  provider: "Provider simulation",
+  reports: "Sample reports",
+  billing: "Billing preview",
+  users: "Company users",
+  packages: "Package assignments",
+} as const;
+type Section = keyof typeof sections;
+const sectionIcons = {
+  orders: "orders", "new-request": "plus", intake: "user", provider: "refresh",
+  reports: "orders", billing: "orders", users: "user", packages: "shield",
+} as const;
+
+function subscribeToHash(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+function readHash() {
+  return window.location.hash.slice(1);
+}
+function navigate(section: Section) {
+  window.location.hash = section;
+}
+function statusLabel(status: ScreeningOrder["status"]) {
+  return status === "QUEUED" ? "Queued locally" : "Status unavailable";
+}
 
 export function Icon({
   name,
@@ -230,6 +263,7 @@ function Login({
 }
 
 export default function App() {
+  const hash = useSyncExternalStore(subscribeToHash, readHash);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -309,12 +343,16 @@ export default function App() {
         <Loading>Opening your workspace…</Loading>
       </main>
     );
+  if (session.sandboxEnabled && hash.startsWith("intake/"))
+    return <PublicIntake key={hash} token={hash.slice(7)} request={request} />;
   if (!session.user)
     return <Login session={session} refresh={refresh} message={notice} />;
   return (
     <Workspace
       key={session.user.id + ":" + session.user.organizationId}
       user={session.user}
+      section={Object.hasOwn(sections, hash) ? hash as Section : "orders"}
+      sandboxEnabled={session.sandboxEnabled}
       request={request}
       onLogout={async () => {
         await request<void>("/api/session/logout", { method: "POST" });
@@ -323,6 +361,7 @@ export default function App() {
         } catch {
           /* Session storage may be unavailable. */
         }
+        window.location.replace("#orders");
         setNotice("You have signed out.");
         setSession({ ...session, user: null });
         await refresh();
@@ -331,26 +370,29 @@ export default function App() {
   );
 }
 
-function initialView() {
-  return window.location.hash === "#new-request" ? "new" : "orders";
-}
-
 function Workspace({
   user,
+  section,
+  sandboxEnabled,
   request,
   onLogout,
 }: {
   user: User;
+  section: Section;
+  sandboxEnabled: boolean;
   request: Request;
   onLogout: () => Promise<void>;
 }) {
-  const [view, setView] = useState(initialView);
+  const sandboxAdmin = sandboxEnabled && user.role === "CLIENT_ADMIN";
+  const visibleSections = (Object.keys(sections) as Section[]).filter(
+    (item) => sandboxAdmin || item === "orders" || item === "new-request",
+  );
   const [orders, setOrders] = useState<ScreeningOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [success, setSuccess] = useState("");
-  const [selected, setSelected] = useState<ScreeningOrder | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<PendingOrder | null>(() => {
     try {
@@ -369,6 +411,12 @@ function Workspace({
       /* In-memory retry remains available when storage is restricted. */
     }
   }, []);
+  useEffect(() => {
+    if (section !== "orders") {
+      setSelected(null);
+      setSuccess("");
+    }
+  }, [section]);
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -384,17 +432,6 @@ function Workspace({
   useEffect(() => {
     void load();
   }, [load]);
-  useEffect(() => {
-    const change = () => {
-      setView(initialView());
-    };
-    window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
-  }, []);
-  function navigate(next: "orders" | "new") {
-    window.location.hash = next === "orders" ? "orders" : "new-request";
-    setView(next);
-  }
   const visible = orders.filter((order) =>
     (order.applicantName + " " + order.packageName)
       .toLowerCase()
@@ -413,26 +450,22 @@ function Workspace({
       >
         Skip to main content
       </a>
-      <aside className="sidebar">
+      <aside className={"sidebar" + (sandboxAdmin ? " sandbox-sidebar" : "")}>
         <a href="#orders" className="sidebar-logo" aria-label="Verifi orders">
           <img src="/verifi-logo.png" alt="Verifi backgrounds" />
         </a>
         <div className="workspace-label">YOUR WORKSPACE</div>
         <nav aria-label="Main navigation">
-          <a
-            href="#orders"
-            aria-current={view === "orders" ? "page" : undefined}
-          >
-            <Icon name="orders" />
-            Orders
-          </a>
-          <a
-            href="#new-request"
-            aria-current={view === "new" ? "page" : undefined}
-          >
-            <Icon name="plus" />
-            New request
-          </a>
+          {visibleSections.map((item) => (
+            <a
+              key={item}
+              href={"#" + item}
+              aria-current={section === item ? "page" : undefined}
+            >
+              <Icon name={sectionIcons[item]} />
+              {sections[item]}
+            </a>
+          ))}
         </nav>
         <div className="sidebar-bottom">Screening portal</div>
       </aside>
@@ -440,7 +473,7 @@ function Workspace({
         <header className="topbar">
           <span className="topbar-title">
             Your organization <span className="separator">/</span>{" "}
-            <strong>{view === "new" ? "New request" : "Orders"}</strong>
+            <strong>{sections[section]}</strong>
           </span>
           <div className="account">
             <span className="avatar" aria-hidden="true">
@@ -486,16 +519,30 @@ function Workspace({
               </button>
             </Notice>
           )}
-          {success && <Notice kind="success">{success}</Notice>}
-          {view === "new" ? (
+          {success && section === "orders" && <Notice kind="success">{success}</Notice>}
+          {!visibleSections.includes(section) ? (
+            <section className="panel">
+              <h1>Page unavailable</h1>
+              <p>This page requires a client administrator in the local sandbox.</p>
+              <a href="#orders">Back to orders</a>
+            </section>
+          ) : section === "users" || section === "packages" ? (
+            <CompanyAdmin key={section} user={user} request={request} section={section} />
+          ) : section === "provider" || section === "reports" || section === "billing" ? (
+            <Simulation key={section} user={user} request={request} section={section} />
+          ) : section === "intake" ? (
+            <Intake user={user} request={request} />
+          ) : section === "new-request" ? (
             <RequestWizard
               user={user}
               request={request}
+              sandboxAdmin={sandboxAdmin}
               pending={pending}
               setPending={updatePending}
               onCancel={() => navigate("orders")}
               onComplete={(order) => {
                 updatePending(null);
+                setQuery("");
                 setOrders((current) => [
                   order,
                   ...current.filter((existing) => existing.id !== order.id),
@@ -517,7 +564,7 @@ function Workspace({
                 </div>
                 <button
                   className="button primary"
-                  onClick={() => navigate("new")}
+                  onClick={() => navigate("new-request")}
                 >
                   <Icon name="plus" size={18} />
                   New screening request
@@ -538,7 +585,7 @@ function Workspace({
                   An earlier request is awaiting confirmation.{" "}
                   <button
                     className="text-button"
-                    onClick={() => navigate("new")}
+                    onClick={() => navigate("new-request")}
                   >
                     Resume the same request
                   </button>
@@ -619,7 +666,7 @@ function Workspace({
                     {!query && (
                       <button
                         className="button secondary"
-                        onClick={() => navigate("new")}
+                        onClick={() => navigate("new-request")}
                       >
                         Create a screening request
                         <Icon name="arrow" size={16} />
@@ -646,7 +693,7 @@ function Workspace({
                             <td>
                               <button
                                 className="table-link"
-                                onClick={() => setSelected(order)}
+                                onClick={() => setSelected(order.id)}
                               >
                                 {order.applicantName}
                               </button>
@@ -655,9 +702,7 @@ function Workspace({
                             <td>
                               <span className="status-pill">
                                 <span />
-                                {order.status === "QUEUED"
-                                  ? "Queued locally"
-                                  : "Status unavailable"}
+                                {statusLabel(order.status)}
                               </span>
                             </td>
                             <td className="date-cell">
@@ -669,7 +714,7 @@ function Workspace({
                                 aria-label={
                                   "View request for " + order.applicantName
                                 }
-                                onClick={() => setSelected(order)}
+                                onClick={() => setSelected(order.id)}
                               >
                                 <Icon name="arrow" size={18} />
                               </button>
@@ -689,20 +734,33 @@ function Workspace({
         </main>
       </div>
       {selected && (
-        <OrderDetail order={selected} onClose={() => setSelected(null)} />
+        <OrderDetail key={selected} orderId={selected} request={request} onClose={() => setSelected(null)} />
       )}
     </div>
   );
 }
 
 function OrderDetail({
-  order,
+  orderId,
+  request,
   onClose,
 }: {
-  order: ScreeningOrder;
+  orderId: string;
+  request: Request;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [order, setOrder] = useState<ScreeningOrder | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    request<ScreeningOrder>("/api/orders/" + encodeURIComponent(orderId), { signal: controller.signal })
+      .then((record) => { if (!controller.signal.aborted) setOrder(record); })
+      .catch((failure) => { if (!controller.signal.aborted) setError(errorMessage(failure)); });
+    return () => controller.abort();
+  }, [orderId, request, attempt]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -717,7 +775,7 @@ function OrderDetail({
       <div className="dialog-heading">
         <div>
           <p className="eyebrow">SCREENING REQUEST</p>
-          <h2 id="detail-title">{order.applicantName}</h2>
+          <h2 id="detail-title">{order?.applicantName ?? "Request details"}</h2>
         </div>
         <button
           className="icon-button"
@@ -727,35 +785,38 @@ function OrderDetail({
           ×
         </button>
       </div>
-      <span className="status-pill">
-        <span />
-        Queued locally
-      </span>
-      <p className="muted">
-        This request is recorded locally. It has not been transmitted to the
-        screening provider.
-      </p>
-      <dl className="review-list">
-        <div>
-          <dt>Package</dt>
-          <dd>{order.packageName}</dd>
-        </div>
-        <div>
-          <dt>Created</dt>
-          <dd>{formatDate(order.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>Authorization</dt>
-          <dd>
-            Operator-attested reference recorded. Signature and document
-            verification are not established by this request.
-          </dd>
-        </div>
-        <div>
-          <dt>Request reference</dt>
-          <dd className="reference-value">{order.id}</dd>
-        </div>
-      </dl>
+      {error ? (
+        <Notice>{error} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry details</button></Notice>
+      ) : !order ? <Loading>Loading request details.</Loading> : (
+        <>
+          <span className="status-pill"><span />{statusLabel(order.status)}</span>
+          <p className="muted">
+            This request is recorded locally. It has not been transmitted to the
+            screening provider.
+          </p>
+          <dl className="review-list">
+            <div>
+              <dt>Package</dt>
+              <dd>{order.packageName}</dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd>{formatDate(order.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Authorization</dt>
+              <dd>
+                Operator-attested reference recorded. Signature and document
+                verification are not established by this request.
+              </dd>
+            </div>
+            <div>
+              <dt>Request reference</dt>
+              <dd className="reference-value">{order.id}</dd>
+            </div>
+          </dl>
+        </>
+      )}
       <button className="button secondary full" onClick={onClose}>
         Back to orders
       </button>

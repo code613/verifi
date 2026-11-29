@@ -31,6 +31,9 @@ public class PortalUser {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "sandbox_generation")
+    private Long sandboxGeneration;
+
     protected PortalUser() {}
 
     public PortalUser(UUID id, String email, String displayName, UUID organizationId,
@@ -48,7 +51,9 @@ public class PortalUser {
     String passwordHash() { return passwordHash; }
     boolean enabled() { return enabled; }
 
+    Long sandboxGeneration() { return sandboxGeneration; }
+
     CurrentActor actor() {
-        return new CurrentActor(id, email, displayName, organizationId, role);
+        return new CurrentActor(id, email, displayName, organizationId, role, sandboxGeneration);
     }
 }

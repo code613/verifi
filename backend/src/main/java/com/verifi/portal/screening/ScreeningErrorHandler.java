@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import static com.verifi.portal.screening.ScreeningDtos.ApiError;
 
-@RestControllerAdvice(assignableTypes = ScreeningController.class)
+@RestControllerAdvice
 public class ScreeningErrorHandler {
     @ExceptionHandler(ScreeningException.class)
     public ResponseEntity<ApiError> domain(ScreeningException failure) {
@@ -18,7 +18,7 @@ public class ScreeningErrorHandler {
             MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiError> invalid(Exception failure) {
         return ResponseEntity.badRequest().body(new ApiError("INVALID_REQUEST",
-                "Check the required fields, valid identifiers, and explicit authorization attestation."));
+                "Check the required fields and identifiers."));
     }
 }
 

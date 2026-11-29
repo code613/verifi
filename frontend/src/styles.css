@@ -1488,3 +1488,26 @@ tr:hover td {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+.sandbox-sidebar {
+  overflow-y: auto;
+}
+@media (max-width: 600px) {
+  .sandbox-sidebar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .sandbox-sidebar .sidebar-logo {
+    height: 48px;
+  }
+  .sandbox-sidebar nav {
+    width: 100%;
+    overflow-x: auto;
+    padding: 2px 8px 6px;
+  }
+  .sandbox-sidebar nav a {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

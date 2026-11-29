@@ -26,19 +26,22 @@ public class SessionController {
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository contexts;
     private final SessionAuthenticationStrategy sessions;
+    private final boolean sandboxEnabled;
 
     public SessionController(AuthenticationManager authenticationManager,
-                             SecurityContextRepository contexts, SessionAuthenticationStrategy sessions) {
+                             SecurityContextRepository contexts, SessionAuthenticationStrategy sessions,
+                             SandboxMemberAccess sandbox) {
         this.authenticationManager = authenticationManager;
         this.contexts = contexts;
         this.sessions = sessions;
+        this.sandboxEnabled = sandbox.enabled();
     }
 
     @GetMapping
     public SessionResponse session(@AuthenticationPrincipal CurrentActor actor, CsrfToken token) {
         SessionUser user = actor == null ? null : new SessionUser(
                 actor.id(), actor.email(), actor.displayName(), actor.organizationId(), actor.role());
-        return new SessionResponse(user, token.getToken());
+        return new SessionResponse(user, token.getToken(), sandboxEnabled);
     }
 
     @PostMapping("/login")
@@ -62,6 +65,6 @@ public class SessionController {
 
     public record LoginRequest(String email, String password) {}
     public record SessionUser(UUID id, String email, String displayName, UUID organizationId, PortalRole role) {}
-    public record SessionResponse(SessionUser user, String csrfToken) {}
+    public record SessionResponse(SessionUser user, String csrfToken, boolean sandboxEnabled) {}
     public record ErrorResponse(String code, String message) {}
 }

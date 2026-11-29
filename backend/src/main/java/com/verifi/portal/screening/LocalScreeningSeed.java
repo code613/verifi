@@ -18,6 +18,8 @@ import java.util.UUID;
 @Order(20)
 @ConditionalOnProperty(name = "VERIFI_DEMO_ENABLED", havingValue = "true")
 public class LocalScreeningSeed implements ApplicationRunner {
+    static final UUID EMPLOYMENT_PACKAGE = UUID.fromString("20000000-0000-4000-8000-000000000001");
+    static final UUID TENANT_PACKAGE = UUID.fromString("20000000-0000-4000-8000-000000000002");
     private final ScreeningPackageRepository packages;
     private final PackageAssignmentRepository assignments;
     private final JdbcTemplate jdbc;
@@ -29,10 +31,10 @@ public class LocalScreeningSeed implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         var localPackages = List.of(
-                new ScreeningPackage(UUID.fromString("20000000-0000-4000-8000-000000000001"),
+                new ScreeningPackage(EMPLOYMENT_PACKAGE,
                         "Employment screening (local demo)",
                         "Demonstration package. Orders remain queued locally; no provider is connected.", ScreeningPurpose.EMPLOYMENT),
-                new ScreeningPackage(UUID.fromString("20000000-0000-4000-8000-000000000002"),
+                new ScreeningPackage(TENANT_PACKAGE,
                         "Tenant screening (local demo)",
                         "Demonstration package. Orders remain queued locally; no provider is connected.", ScreeningPurpose.TENANT));
         for (var screeningPackage : localPackages) {
@@ -53,4 +55,3 @@ public class LocalScreeningSeed implements ApplicationRunner {
         }
     }
 }
-
