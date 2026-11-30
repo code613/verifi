@@ -26,7 +26,7 @@ Business behavior lives in Java services. PostgreSQL enforces relationships, ten
 
 ## Try the six pending workflows in a local sandbox
 
-The [screen reference](docs/verifi-portal-screens.pdf) shows 12 states of the original staff workflow. Screens 01–04 cover sign-in, Orders and selecting or adding an applicant. Screens 05–08 cover package selection, authorization, review and queue confirmation. Screens 09–12 show order details, search, earlier references and sign-out. Page 3 of the [guide](docs/verifi-portal-guide.pdf) separately lists six workflows that the first release deferred. At that point navigation exposed Orders and New request, the database accepted only the queued status, and packages and credentials came from startup provisioning.
+The [walkthrough](docs/Verifi-Portal-Guide-495011b.pdf) and [screenshot reference](docs/Verifi-Portal-Screens-495011b.pdf) cover the staff ordering flow and the expanded local sandbox. Pages 1-12 of the screenshot reference show the original order workflow. Pages 13-20 cover applicant invitations and intake, simulated provider submission, sample reports, billing previews, company users, package assignments, and sample authorization files. Download both PDFs into the same folder to use the links between them.
 
 From a fresh worktree, initialize the sandbox with the following PowerShell commands. For a new `.env`, the switch generates credentials and a unique Compose project name, creates settings for separate loopback ports, and enables the sandbox. Compose gives the project its own PostgreSQL volume. Subsequent runs reuse that worktree's settings.
 
